@@ -16,18 +16,57 @@ const VERDICT = {
   ask: 'Auto mode gave no verdict',
 } as const
 
-const describe = (tool: string, input: unknown): string => {
+// What a question says about a call, in parts.
+type Details = { verdict: string; rule: string; notes: string[]; what: string }
+
+const describe = (tool: string, input: unknown): Pick<Details, 'notes' | 'what'> => {
   const { command, description } = (input ?? {}) as { command?: unknown; description?: unknown }
-  const what = typeof command === 'string' ? command : JSON.stringify(input, null, 2)
   const unsandboxed =
     (input as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true
-  return [
-    typeof description === 'string' ? `Claude's description: ${description}` : undefined,
-    `${tool}${unsandboxed ? ' (outside the sandbox)' : ''}:`,
-    what,
-  ]
-    .filter(line => line !== undefined)
-    .join('\n')
+  return {
+    notes: [
+      ...(typeof description === 'string' ? [`Claude's description: ${description}`] : []),
+      `${tool}${unsandboxed ? ' (outside the sandbox)' : ''}:`,
+    ],
+    what: typeof command === 'string' ? command : (JSON.stringify(input, null, 2) ?? ''),
+  }
+}
+
+// VS Code runs the lines of a question together, so there the details go in a card above it,
+// and the question is short. The keys are the questions on screen.
+type Card = Details & { isCut: boolean }
+const cards = new Map<string, Card>()
+const CUT = 'This is only the start. The question below has all of it, without line breaks.'
+
+// Claude Code leaves out a card of more than 48 rows of 40 columns. This counts 20 to a row,
+// because wrapping at a word can leave up to half of one empty.
+const CARD_ROWS = 48
+const countRows = (...texts: string[]): number =>
+  texts
+    .flatMap(text => text.split('\n'))
+    .map(line => line.replace(/[^\x20-\xff]/g, '--').length) // wide characters take two columns
+    .reduce((rows, width) => rows + Math.max(1, Math.ceil(width / 20)), 0)
+
+/** The card for these details, cut to fit, or undefined if they can't be drawn faithfully. */
+const makeCard = (details: Details): Card | undefined => {
+  const { verdict, rule, notes, what } = details
+  // Control characters aren't allowed, and invisible ones could hide something.
+  if (/[^\P{C}\n\t]/u.test([verdict, rule, ...notes, what].join(''))) return undefined
+  // The dialog itself counts as one row, and there are two gaps.
+  const room = CARD_ROWS - 3 - countRows(verdict, `Rule: ${rule}`, ...notes, CUT)
+  if (room < 1) return undefined
+  let end = Math.min(what.length, room * 20)
+  while (countRows(what.slice(0, end)) > room) end = Math.floor(end * 0.95)
+  return { ...details, what: what.slice(0, end), isCut: end < what.length }
+}
+
+const isOnlyVSCode = async ($: EngineInterface): Promise<boolean> => {
+  try {
+    const surfaces = await $.session.surfaces()
+    return surfaces.length > 0 && surfaces.every(surface => surface === 'vscode')
+  } catch {
+    return false
+  }
 }
 
 const askPerson = async (
@@ -39,7 +78,13 @@ const askPerson = async (
 ): Promise<Answer> => {
   const allow = recommended === 'allow' ? ALLOW + RECOMMENDED : ALLOW
   const deny = recommended === 'deny' ? DENY + RECOMMENDED : DENY
-  const question = `${verdict}\nRule: ${rule}\n\n${describe(call.tool, call.input)}\n\nAllow it?`
+  const details = { verdict, rule, ...describe(call.tool, call.input) }
+  const full = `${verdict}\nRule: ${rule}\n\n${[...details.notes, details.what].join('\n')}\n\nAllow it?`
+  const card = (await isOnlyVSCode($)) ? makeCard(details) : undefined
+  // A card is found by its question, so while one short question waits, the next is asked in full.
+  const short = `Allow this ${call.tool} call?`
+  const question = card && !card.isCut && !cards.has(short) ? short : full
+  if (card) cards.set(question, card)
   try {
     const answer = await $.ui.ask(question, { options: [allow, deny], header: 'Permission' })
     if (answer === allow) return { decision: 'allow' }
@@ -55,6 +100,8 @@ const askPerson = async (
     return String(error).includes('no answer')
       ? { decision: 'deny', reason: 'The user dismissed the question, so this call was not run.' }
       : { decision: 'ask', reason: `${verdict} (rule ${rule})` }
+  } finally {
+    if (card) cards.delete(question)
   }
 }
 
@@ -217,6 +264,30 @@ export const register: Register = on => {
       ? { decision: 'ask', reason: 'ask-with-verdict failed, so please decide.' }
       : next(e),
   )
+
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    const dialog = await next(e)
+    const [asked] = e.props.questions as { question?: string }[]
+    const card = cards.get(asked?.question ?? '')
+    if (card === undefined) return dialog
+    const { Box, Text, Code } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="column">
+          <Text bold>{card.verdict}</Text>
+          <Text dimColor>{`Rule: ${card.rule}`}</Text>
+        </Box>
+        <Box flexDirection="column">
+          {card.notes.map(line => (
+            <Text>{line}</Text>
+          ))}
+          <Code source={card.what} />
+          {card.isCut && <Text bold>{CUT}</Text>}
+        </Box>
+        {dialog}
+      </Box>
+    )
+  })
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)

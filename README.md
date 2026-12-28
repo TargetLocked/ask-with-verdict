@@ -101,6 +101,8 @@ python3 build.py remove '"Bash(git push *)"'
 | Already refused, for example by a deny rule | No question; the call stays refused |
 | Any permission mode other than auto | A normal permission prompt with no verdict, where the mode allows prompts |
 
+In VS Code, the details appear in a box above the question, because the question itself can't hold line breaks there. A call too long for the box is shown in part, with the whole text in the question.
+
 - **Allow** runs the call, even if auto mode would have blocked it.
 - **Deny**, or dismissing the question, stops the call and tells Claude that you declined.
 - **Typing your own answer** also stops the call, and passes your text to Claude as the reason.
