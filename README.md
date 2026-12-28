@@ -6,10 +6,9 @@ In auto mode, a classifier approves or blocks Claude's actions without asking yo
 
 ```text
 Auto mode would ALLOW this: <reason, if it gave one>
-Rule: Bash(dangerouslyDisableSandbox:true)
 
 Claude's description: Remove the old build folder
-Bash (outside the sandbox):
+Bash(dangerouslyDisableSandbox: true):
 rm -rf ../old-build
 
 Allow it?

@@ -31,7 +31,7 @@ def main(args):
         if not has_value(param, value):
             return
         # Text is shown without its quotes.
-        label = f"{tool}({param}:{json.loads(value) if value.startswith('"') else value})"
+        label = f"{tool}({param}: {json.loads(value) if value.startswith('"') else value})"
     out = {
         "hookEventName": "PreToolUse",
         "permissionDecision": "ask",

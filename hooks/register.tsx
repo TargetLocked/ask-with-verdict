@@ -17,16 +17,18 @@ const VERDICT = {
 } as const
 
 // What a question says about a call, in parts.
-type Details = { verdict: string; rule: string; notes: string[]; what: string }
+type Details = { verdict: string; notes: string[]; what: string }
 
-const describe = (tool: string, input: unknown): Pick<Details, 'notes' | 'what'> => {
+const describe = (verdict: string, rule: string, input: unknown): Details => {
   const { command, description } = (input ?? {}) as { command?: unknown; description?: unknown }
   const unsandboxed =
-    (input as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true
+    (input as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true &&
+    !/\(dangerouslyDisableSandbox: ?true\)$/.test(rule) // the rule says it already
   return {
+    verdict,
     notes: [
       ...(typeof description === 'string' ? [`Claude's description: ${description}`] : []),
-      `${tool}${unsandboxed ? ' (outside the sandbox)' : ''}:`,
+      `${rule}${unsandboxed ? ' outside the sandbox' : ''}:`, // a rule starts with the tool's name
     ],
     what: typeof command === 'string' ? command : (JSON.stringify(input, null, 2) ?? ''),
   }
@@ -49,11 +51,11 @@ const countRows = (...texts: string[]): number =>
 
 /** The card for these details, cut to fit, or undefined if they can't be drawn faithfully. */
 const makeCard = (details: Details): Card | undefined => {
-  const { verdict, rule, notes, what } = details
+  const { verdict, notes, what } = details
   // Control characters aren't allowed, and invisible ones could hide something.
-  if (/[^\P{C}\n\t]/u.test([verdict, rule, ...notes, what].join(''))) return undefined
+  if (/[^\P{C}\n\t]/u.test([verdict, ...notes, what].join(''))) return undefined
   // The dialog itself counts as one row, and there are two gaps.
-  const room = CARD_ROWS - 3 - countRows(verdict, `Rule: ${rule}`, ...notes, CUT)
+  const room = CARD_ROWS - 3 - countRows(verdict, ...notes, CUT)
   if (room < 1) return undefined
   let end = Math.min(what.length, room * 20)
   while (countRows(what.slice(0, end)) > room) end = Math.floor(end * 0.95)
@@ -78,8 +80,8 @@ const askPerson = async (
 ): Promise<Answer> => {
   const allow = recommended === 'allow' ? ALLOW + RECOMMENDED : ALLOW
   const deny = recommended === 'deny' ? DENY + RECOMMENDED : DENY
-  const details = { verdict, rule, ...describe(call.tool, call.input) }
-  const full = `${verdict}\nRule: ${rule}\n\n${[...details.notes, details.what].join('\n')}\n\nAllow it?`
+  const details = describe(verdict, rule, call.input)
+  const full = `${verdict}\n\n${[...details.notes, details.what].join('\n')}\n\nAllow it?`
   const card = (await isOnlyVSCode($)) ? makeCard(details) : undefined
   // A card is found by its question, so while one short question waits, the next is asked in full.
   const short = `Allow this ${call.tool} call?`
@@ -273,10 +275,7 @@ export const register: Register = on => {
     const { Box, Text, Code } = $.ui.resolve(e)
     return (
       <Box flexDirection="column" gap={1}>
-        <Box flexDirection="column">
-          <Text bold>{card.verdict}</Text>
-          <Text dimColor>{`Rule: ${card.rule}`}</Text>
-        </Box>
+        <Text bold>{card.verdict}</Text>
         <Box flexDirection="column">
           {card.notes.map(line => (
             <Text>{line}</Text>
