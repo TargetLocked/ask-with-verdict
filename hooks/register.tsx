@@ -86,8 +86,8 @@ const askPerson = async (
   const details = describe(rule, call.input, verdict, reason)
   const full = [
     `${details.heading}:\n${details.what}`,
-    ...(details.description ? [`Claude's description: ${details.description}`] : []),
-    `${details.verdict}${reason ? `\nReason: ${reason}` : ''}`,
+    ...(details.description ? [`Claude's description:\n${details.description}`] : []),
+    `${details.verdict}${reason ? `\nReason:\n${reason}` : ''}`,
     'Allow it?',
   ].join('\n\n')
   const card = (await isOnlyVSCode($)) ? makeCard(details) : undefined

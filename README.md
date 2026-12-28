@@ -8,10 +8,12 @@ In auto mode, a classifier approves or blocks Claude's actions without asking yo
 Bash(dangerouslyDisableSandbox: true):
 rm -rf ../old-build
 
-Claude's description: Remove the old build folder
+Claude's description:
+Remove the old build folder
 
 Auto mode would ALLOW this.
-Reason: <reason, if it gave one>
+Reason:
+<reason, if it gave one>
 
 Allow it?
 
