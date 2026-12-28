@@ -20,18 +20,19 @@ const NOT_REVIEWED = 'Auto mode did not review this, because it was already allo
 const NOT_ASKED = 'ask-with-verdict could not ask the user about this call, so it was not run.'
 
 // What a question says, in the order it says it.
-type Details = { heading: string; what: string; description: string; verdict: string }
+type Details = { heading: string; what: string; description: string; verdict: string; reason: string }
 
-const describe = (rule: string, input: unknown, verdict: string, reason?: string): Details => {
+const describe = (rule: string, input: unknown, verdict: string, reason = ''): Details => {
   const { command, description } = (input ?? {}) as { command?: unknown; description?: unknown }
   const unsandboxed =
     (input as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true &&
     !/\(dangerouslyDisableSandbox: ?true\)$/.test(rule) // the rule says it already
   return {
-    heading: `${rule}${unsandboxed ? ' outside the sandbox' : ''}:`, // a rule starts with the tool's name
+    heading: `${rule}${unsandboxed ? ' outside the sandbox' : ''}`, // a rule starts with the tool's name
     what: typeof command === 'string' ? command : (JSON.stringify(input, null, 2) ?? ''),
-    description: typeof description === 'string' ? `Claude's description: ${description}` : '',
-    verdict: `${verdict}.${reason ? `\nReason: ${reason}` : ''}`,
+    description: typeof description === 'string' ? description : '',
+    verdict: `${verdict}.`,
+    reason,
   }
 }
 
@@ -52,11 +53,11 @@ const countRows = (...texts: string[]): number =>
 
 /** The card for these details, cut to fit, or undefined if they can't be drawn faithfully. */
 const makeCard = (details: Details): Card | undefined => {
-  const { heading, what, description, verdict } = details
+  const { heading, what, description, verdict, reason } = details
   // Control characters aren't allowed, and invisible ones could hide something.
-  if (/[^\P{C}\n\t]/u.test([heading, what, description, verdict].join(''))) return undefined
-  // The dialog itself counts as one row, and there are three gaps.
-  const room = CARD_ROWS - 4 - countRows(heading, description, verdict, CUT)
+  if (/[^\P{C}\n\t]/u.test([heading, what, description, verdict, reason].join(''))) return undefined
+  // The dialog itself counts as one row, there are four gaps, and two headings of up to two rows.
+  const room = CARD_ROWS - 9 - countRows(heading, description, verdict, reason, CUT)
   if (room < 1) return undefined
   let end = Math.min(what.length, room * 20)
   while (countRows(what.slice(0, end)) > room) end = Math.floor(end * 0.95)
@@ -84,9 +85,9 @@ const askPerson = async (
   const deny = recommended === 'deny' ? DENY + RECOMMENDED : DENY
   const details = describe(rule, call.input, verdict, reason)
   const full = [
-    `${details.heading}\n${details.what}`,
-    ...(details.description ? [details.description] : []),
-    details.verdict,
+    `${details.heading}:\n${details.what}`,
+    ...(details.description ? [`Claude's description: ${details.description}`] : []),
+    `${details.verdict}${reason ? `\nReason: ${reason}` : ''}`,
     'Allow it?',
   ].join('\n\n')
   const card = (await isOnlyVSCode($)) ? makeCard(details) : undefined
@@ -306,12 +307,23 @@ export const register: Register = on => {
           <Code source={card.what} />
           {card.isCut && <Text bold>{CUT}</Text>}
         </Box>
-        {card.description !== '' && <Text>{card.description}</Text>}
-        <Box flexDirection="column">
-          {card.verdict.split('\n').map(line => (
-            <Text>{line}</Text>
+        {card.description !== '' && (
+          <Box flexDirection="column">
+            <Text bold>Claude's description</Text>
+            <Text>{card.description}</Text>
+          </Box>
+        )}
+        <Text>
+          {card.verdict.split(/(ALLOW|BLOCK)/).map((part, index) => (
+            <Text bold={index % 2 === 1}>{part}</Text>
           ))}
-        </Box>
+        </Text>
+        {card.reason !== '' && (
+          <Box flexDirection="column">
+            <Text bold>Reason</Text>
+            <Text>{card.reason}</Text>
+          </Box>
+        )}
         {dialog}
       </Box>
     )
