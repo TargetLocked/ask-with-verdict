@@ -47,7 +47,7 @@ If a call already matches a rule in your `permissions.ask` list, remove it from 
 
 ## Choose what to ask about
 
-`/ask-with-verdict` opens a pane that lists your rules, each with a **Remove** button. To add one, pick a tool, then pick which of its calls to ask about:
+`/ask-with-verdict` opens a pane that lists your rules, each with a **Remove** button. To add one, pick a tool, then pick which of its calls to ask about.
 
 | Ask about | Works for | Example |
 | --- | --- | --- |
@@ -60,6 +60,8 @@ If a call already matches a rule in your `permissions.ask` list, remove it from 
 - **Values** must be equal and of the same type. `true`, `false` and numbers are saved as those types, and anything else as text. To match the text `true`, type `"true"` with the quotes.
 
 You can't add a rule for `AskUserQuestion`, because the plugin uses that tool to ask you.
+
+In a terminal, the arrow keys move through the pane and Enter chooses. The tool list includes the tools of your MCP servers, and you can type to filter it. Esc goes back from the list, and closes the pane.
 
 Changes apply from the next tool call, without a restart.
 

@@ -75,6 +75,12 @@ const HINTS: Record<string, string> = {
 
 let rules: Rule[] = []
 let tools: string[] = []
+// The list to pick a tool from takes the pane over while it is open. It is drawn here, not
+// as a Select, which holds 64 options at most: MCP servers easily bring more tools than that.
+let isPicking = false
+let filter = ''
+let cursor = 0 // the highlighted row among the tools that match the filter
+let pageRows = 10 // how many tools show at once on the terminal
 let note = ''
 let tool = 'Bash'
 let match: Match = 'pattern'
@@ -85,6 +91,30 @@ const describeRule = (rule: Rule): string =>
   typeof rule === 'string'
     ? rule
     : `${rule.tool} with ${rule.param} = ${JSON.stringify(rule.value)}`
+
+const matching = (): string[] =>
+  tools.filter(name => name.toLowerCase().includes(filter.trim().toLowerCase()))
+
+const moveCursor = ($: EngineInterface, by: number) => {
+  cursor = Math.max(0, Math.min(cursor + by, matching().length - 1))
+  $.ui.invalidate('ui.render')
+}
+
+const openPicker = async ($: EngineInterface) => {
+  isPicking = true
+  filter = ''
+  cursor = Math.max(0, tools.indexOf(tool))
+  round += 1
+  $.ui.invalidate('ui.render')
+  await $.ui.focus({ requestId: PANE, key: `filter-${round}` })
+}
+
+const closePicker = async ($: EngineInterface, picked?: string) => {
+  isPicking = false
+  tool = picked ?? tool
+  $.ui.invalidate('ui.render')
+  await $.ui.focus({ requestId: PANE, key: 'tool' })
+}
 
 // true, false, numbers and "quoted text" are read as JSON; anything else is text as typed.
 const parseValue = (text: string): string | number | boolean => {
@@ -202,7 +232,7 @@ export const register: Register = on => {
       .map(one => one.name)
       .filter(name => name !== 'AskUserQuestion') // the plugin asks through it
       .sort()
-    if (!tools.includes(tool)) tool = tools[0] ?? 'Bash'
+    isPicking = false
     const pane = await $.ui.open({
       id: PANE,
       title: 'Ask before these calls',
@@ -218,15 +248,92 @@ export const register: Register = on => {
     }
   })
 
+  // Terminal only: the arrows move through the open tool list, else between the pane's controls.
+  on(
+    'ui.key',
+    { component: 'Pane', requestId: PANE, key: ['up', 'down', 'pageup', 'pagedown', 'escape'] },
+    async ($, e, next) => {
+      if (!isPicking) {
+        if (e.key === 'down') return next({ ...e, action: 'abovePrompt:next' })
+        if (e.key === 'up') return next({ ...e, action: 'abovePrompt:previous' })
+        return next(e)
+      }
+      if (e.key === 'escape') {
+        await closePicker($)
+        return {}
+      }
+      const step = e.key.startsWith('page') ? pageRows : 1
+      moveCursor($, e.key.endsWith('up') ? -step : step)
+      return {}
+    },
+  )
+
+  // The wheel moves the open tool list too, unless the pane has rows of its own to scroll.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, ($, e, next) => {
+    if (!isPicking || e.contentRows > e.bodyRows) return next(e)
+    moveCursor($, e.by)
+    return {}
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Input, Select } = $.ui.resolve(e)
+    const { Box, Text, Button, Input } = $.ui.resolve(e)
+
+    if (isPicking) {
+      const found = matching()
+      // The terminal shows a window that follows the highlight. Elsewhere the pane itself scrolls.
+      const isTerminal = e.surface === 'terminal'
+      pageRows = Math.max(3, e.props.scroll.bodyRows - 6)
+      const last = Math.max(0, found.length - pageRows)
+      const first = isTerminal ? Math.min(last, Math.max(0, cursor - Math.floor(pageRows / 2))) : 0
+      const shown = isTerminal ? found.slice(first, first + pageRows) : found
+      const below = found.length - first - shown.length
+      return (
+        <Box flexDirection="column">
+          <Text bold>Pick a tool</Text>
+          <Input
+            key={`filter-${round}`}
+            label="Filter"
+            placeholder="type to search"
+            submitLabel="pick"
+            autoFocus
+            onInput={value => {
+              filter = value
+              cursor = 0
+              $.ui.invalidate('ui.render')
+            }}
+            onSubmit={() => {
+              const picked = matching()[cursor]
+              return picked === undefined ? openPicker($) : closePicker($, picked)
+            }}
+          />
+          {isTerminal && <Text dimColor>{first > 0 ? `  ↑ ${first} more` : ' '}</Text>}
+          {shown.map((name, index) => (
+            <Button key={`pick-${name}`} plain onPress={() => closePicker($, name)}>
+              <Text color={isTerminal && first + index === cursor ? 'suggestion' : undefined}>
+                {isTerminal ? `${first + index === cursor ? '❯' : ' '} ${name}` : name}
+              </Text>
+            </Button>
+          ))}
+          {found.length === 0 && <Text dimColor>  No tool matches.</Text>}
+          {isTerminal && <Text dimColor>{below > 0 ? `  ↓ ${below} more` : ' '}</Text>}
+          {isTerminal && <Text dimColor>↑/↓ to move · Enter to pick · Esc to go back</Text>}
+        </Box>
+      )
+    }
+
     const hint = HINTS[tool]
     if (match === 'pattern' && hint === undefined) match = 'any'
+    const choices: [Match, string][] = [
+      ['any', 'every call'],
+      ...(hint === undefined ? [] : [['pattern', 'calls that match a pattern'] as [Match, string]]),
+      ['parameter', 'calls with a parameter set to a value'],
+    ]
 
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
-          <Text bold>Ask before these calls</Text>
+          {/* The other surfaces draw the pane's title themselves. */}
+          {e.surface === 'terminal' && <Text bold>Ask before these calls</Text>}
           {rules.length === 0 && <Text dimColor>No rules yet.</Text>}
           {rules.map(rule => (
             <Box flexDirection="row" columnGap={2} justifyContent="space-between">
@@ -248,31 +355,19 @@ export const register: Register = on => {
         </Box>
         <Box flexDirection="column">
           <Text bold>Add a rule</Text>
-          <Select
-            key="tool"
-            label="Tool"
-            autoFocus
-            value={tool}
-            options={tools.map(name => ({ value: name }))}
-            onSelect={value => {
-              tool = value
-              $.ui.invalidate('ui.render')
-            }}
-          />
-          <Select
-            key="match"
-            label="Ask about"
-            value={match}
-            options={[
-              { value: 'any', label: 'every call' },
-              ...(hint === undefined ? [] : [{ value: 'pattern', label: 'calls that match a pattern' }]),
-              { value: 'parameter', label: 'calls with a parameter set to a value' },
-            ]}
-            onSelect={value => {
-              match = value as Match
-              $.ui.invalidate('ui.render')
-            }}
-          />
+          <Button key="tool" label={`Tool: ${tool}`} autoFocus onPress={() => openPicker($)} />
+          <Text>Ask about:</Text>
+          {choices.map(([value, label]) => (
+            <Button
+              key={`match-${value}`}
+              plain
+              label={`${value === match ? '●' : '○'} ${label}`}
+              onPress={() => {
+                match = value
+                $.ui.invalidate('ui.render')
+              }}
+            />
+          ))}
           {match === 'pattern' && (
             <Input
               key={`pattern-${round}`}

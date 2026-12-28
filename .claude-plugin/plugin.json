@@ -1,6 +1,6 @@
 {
   "name": "ask-with-verdict",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Asks before the tool calls you list, and shows what auto mode would have decided",
   "author": { "name": "TargetLocked" }
 }
