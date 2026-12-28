@@ -98,7 +98,7 @@ python3 build.py remove '"Bash(git push *)"'
 | Auto mode would allow it | The question, with **Allow** recommended |
 | Auto mode would block it | The question, with **Deny** recommended |
 | Auto mode gave no verdict | The question, with no recommendation |
-| Already allowed without the classifier, for example by an allow rule | The question, with no recommendation |
+| Already allowed without the classifier, for example by an allow rule or as a file edit in your project | The question, with no recommendation |
 | Already refused, for example by a deny rule | No question; the call stays refused |
 | Any permission mode other than auto | A normal permission prompt with no verdict, where the mode allows prompts |
 
