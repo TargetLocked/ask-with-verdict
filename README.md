@@ -5,12 +5,13 @@ A Claude Code plugin that asks you before the tool calls you choose, and shows w
 In auto mode, a classifier approves or blocks Claude's actions without asking you. For the few calls you want to decide yourself, this plugin still runs that check, then shows you its verdict and leaves the decision to you:
 
 ```text
-Auto mode would ALLOW this: <reason, if it gave one>
-Rule: Bash(dangerouslyDisableSandbox:true)
+Bash(dangerouslyDisableSandbox: true):
+rm -rf ../old-build
 
 Claude's description: Remove the old build folder
-Bash (outside the sandbox):
-rm -rf ../old-build
+
+Auto mode would ALLOW this.
+Reason: <reason, if it gave one>
 
 Allow it?
 
@@ -100,6 +101,8 @@ python3 build.py remove '"Bash(git push *)"'
 | Already allowed without the classifier, for example by an allow rule | The question, with no recommendation |
 | Already refused, for example by a deny rule | No question; the call stays refused |
 | Any permission mode other than auto | A normal permission prompt with no verdict, where the mode allows prompts |
+
+In VS Code, the details appear in a box above the question, because the question itself can't hold line breaks there. A call too long for the box is shown in part, with the whole text in the question.
 
 - **Allow** runs the call, even if auto mode would have blocked it.
 - **Deny**, or dismissing the question, stops the call and tells Claude that you declined.
