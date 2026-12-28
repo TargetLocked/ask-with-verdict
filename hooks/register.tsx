@@ -1,7 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-// The hooks that build.py writes to settings.json answer matching calls with an `ask`
-// whose reason starts with this. On its own that is a normal permission prompt.
+// The hooks that build.py writes to settings.json run ask-with-verdict.py, which answers
+// matching calls with an `ask` whose reason starts with this. On its own that is a normal
+// permission prompt.
 const TAG = 'ask-with-verdict: '
 const ALLOW = 'Allow'
 const DENY = 'Deny'

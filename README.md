@@ -67,9 +67,17 @@ Changes apply from the next tool call, without a restart.
 
 ### Where the rules are stored
 
-Each rule is a hook in `~/.claude/settings.json`, or in the `CLAUDE_CONFIG_DIR` folder if you set one. They're outside the plugin, so updating it doesn't overwrite them. The plugin changes only its own hooks and keeps your other settings, though it may reformat the file.
+Each rule is a hook in `~/.claude/settings.json`, or in the `CLAUDE_CONFIG_DIR` folder if you set one. It runs a small script, `ask-with-verdict.py`, that the plugin copies into the same folder:
 
-If the plugin isn't loaded, the hooks still work: a matching call gets a normal permission prompt with no verdict.
+```json
+"command": "python3 -I ~/.claude/ask-with-verdict.py 'Bash(git push *)' || exit 2"
+```
+
+The hooks and the script are outside the plugin, so updating it doesn't overwrite them. The plugin changes only its own hooks and keeps your other settings, though it may reformat the file.
+
+If the plugin isn't loaded, the hooks still work: a matching call gets a normal permission prompt with no verdict. If the script or `python3` is missing, the hook blocks the call instead, and a parameter rule then blocks every call of its tool. So if you copy `settings.json` to another machine, copy the script too.
+
+Versions up to 0.1.1 put the whole script in each hook. Those hooks keep working, and the next rule you add or remove rewrites them all in the short form.
 
 ### Without the pane
 
@@ -107,7 +115,7 @@ Claude Code has a [built-in guard](https://code.claude.com/docs/en/plugins/mods/
 
 ## Uninstall
 
-1. Run `/ask-with-verdict` and remove every rule. If you skip this, matching calls keep getting a normal permission prompt.
+1. Run `/ask-with-verdict` and remove every rule. Removing the last one also deletes the script. If you skip this, matching calls keep getting a normal permission prompt.
 2. Uninstall the plugin:
 
    ```text
