@@ -5,11 +5,13 @@ A Claude Code plugin that asks you before the tool calls you choose, and shows w
 In auto mode, a classifier approves or blocks Claude's actions without asking you. For the few calls you want to decide yourself, this plugin still runs that check, then shows you its verdict and leaves the decision to you:
 
 ```text
-Auto mode would ALLOW this: <reason, if it gave one>
-
-Claude's description: Remove the old build folder
 Bash(dangerouslyDisableSandbox: true):
 rm -rf ../old-build
+
+Claude's description: Remove the old build folder
+
+Auto mode would ALLOW this.
+Reason: <reason, if it gave one>
 
 Allow it?
 
