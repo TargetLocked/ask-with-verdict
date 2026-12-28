@@ -73,9 +73,9 @@ Each rule is a hook in `~/.claude/settings.json`, or in the `CLAUDE_CONFIG_DIR` 
 "command": "python3 -I ~/.claude/ask-with-verdict.py 'Bash(git push *)' || exit 2"
 ```
 
-The hooks and the script are outside the plugin, so updating it doesn't overwrite them. The plugin changes only its own hooks and keeps your other settings, though it may reformat the file.
+The hooks and the script are outside the plugin, so updating it doesn't break them. At the start of each session, the plugin brings the script up to date, or puts it back if it's missing. The plugin changes only its own hooks and keeps your other settings, though it may reformat the file.
 
-If the plugin isn't loaded, the hooks still work: a matching call gets a normal permission prompt with no verdict. If the script or `python3` is missing, the hook blocks the call instead, and a parameter rule then blocks every call of its tool. So if you copy `settings.json` to another machine, copy the script too.
+If the plugin isn't loaded, the hooks still work: a matching call gets a normal permission prompt with no verdict. If the script or `python3` is missing, the hook blocks the call instead, and a parameter rule then blocks every call of its tool. So if you copy `settings.json` to a machine without the plugin, copy the script too.
 
 Versions up to 0.1.1 put the whole script in each hook. Those hooks keep working, and the next rule you add or remove rewrites them all in the short form.
 

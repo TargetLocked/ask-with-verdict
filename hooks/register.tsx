@@ -224,6 +224,7 @@ export const register: Register = on => {
       name: 'ask-with-verdict',
       description: 'Choose which tool calls to be asked about',
     })
+    await build($, 'refresh') // the script that the hooks run may be from an older version
     return started
   })
 

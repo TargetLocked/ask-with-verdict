@@ -5,9 +5,11 @@
     build.py add '"Bash(git push *)"'
     build.py add '{"tool": "Bash", "param": "dangerouslyDisableSandbox", "value": true}'
     build.py remove '"Bash(git push *)"'
+    build.py refresh
 
 A rule is JSON: a tool name, a tool name with a pattern, or one parameter and its value.
-Each command prints the rules now in force, as a JSON array.
+Each command prints the rules now in force, as a JSON array. `refresh` updates the script that
+the hooks run; the plugin does that at the start of each session.
 
 The rules live only as hooks in ~/.claude/settings.json (or in CLAUDE_CONFIG_DIR, when it
 is set). They run a copy of ask-with-verdict.py that this script keeps next to that file.
@@ -25,6 +27,7 @@ CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 SETTINGS = CONFIG / "settings.json"
 SOURCE = Path(__file__).with_name("ask-with-verdict.py")
 # What the hooks run. A copy, because the plugin's own folder changes with every update.
+# `refresh` replaces it under hooks that stay as they are, so it must accept their arguments.
 SCRIPT = CONFIG.absolute() / SOURCE.name
 
 # A hook's `if` matches patterns for these tools only. For any other tool it silently never
@@ -146,6 +149,17 @@ def save(settings, rules, others):
         SCRIPT.unlink(missing_ok=True)
 
 
+def refresh(settings):
+    """Bring the script up to date, or put it back, if any hook runs it."""
+    groups = settings.get("hooks", {}).get("PreToolUse", [])
+    hooks = [hook for group in groups for hook in group.get("hooks", [])]
+    if not any(is_ours(hook) and not is_old(hook) for hook in hooks):
+        return
+    text = SOURCE.read_text(encoding="utf-8")
+    if not SCRIPT.exists() or SCRIPT.read_text(encoding="utf-8") != text:
+        write(SCRIPT, text)
+
+
 def write(path, text):
     """Replace the file in one step, keeping its permissions and any symlink to it."""
     path = path.resolve()
@@ -162,11 +176,14 @@ def write(path, text):
 
 
 def main(args):
-    if args != ["list"] and not (len(args) == 2 and args[0] in ("add", "remove")):
+    sizes = {"list": 1, "refresh": 1, "add": 2, "remove": 2}
+    if not args or sizes.get(args[0]) != len(args):
         sys.exit(__doc__.strip())
     settings = load()
     rules, others = split(settings)
-    if args[0] != "list":
+    if args[0] == "refresh":
+        refresh(settings)
+    elif args[0] != "list":
         try:
             rule = json.loads(args[1])
         except ValueError:
