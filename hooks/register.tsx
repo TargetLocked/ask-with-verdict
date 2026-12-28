@@ -16,23 +16,19 @@ const VERDICT = {
   ask: 'Auto mode gave no verdict',
 } as const
 
-const NOT_REVIEWED = 'Auto mode did not review this, because it was already allowed'
-const NOT_ASKED = 'ask-with-verdict could not ask the user about this call, so it was not run.'
-
 // What a question says, in the order it says it.
-type Details = { heading: string; what: string; description: string; verdict: string; reason: string }
+type Details = { heading: string; what: string; description: string; verdict: string }
 
-const describe = (rule: string, input: unknown, verdict: string, reason = ''): Details => {
+const describe = (rule: string, input: unknown, verdict: string, reason?: string): Details => {
   const { command, description } = (input ?? {}) as { command?: unknown; description?: unknown }
   const unsandboxed =
     (input as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true &&
     !/\(dangerouslyDisableSandbox: ?true\)$/.test(rule) // the rule says it already
   return {
-    heading: `${rule}${unsandboxed ? ' outside the sandbox' : ''}`, // a rule starts with the tool's name
+    heading: `${rule}${unsandboxed ? ' outside the sandbox' : ''}:`, // a rule starts with the tool's name
     what: typeof command === 'string' ? command : (JSON.stringify(input, null, 2) ?? ''),
-    description: typeof description === 'string' ? description : '',
-    verdict: `${verdict}.`,
-    reason,
+    description: typeof description === 'string' ? `Claude's description: ${description}` : '',
+    verdict: `${verdict}.${reason ? `\nReason: ${reason}` : ''}`,
   }
 }
 
@@ -53,11 +49,11 @@ const countRows = (...texts: string[]): number =>
 
 /** The card for these details, cut to fit, or undefined if they can't be drawn faithfully. */
 const makeCard = (details: Details): Card | undefined => {
-  const { heading, what, description, verdict, reason } = details
+  const { heading, what, description, verdict } = details
   // Control characters aren't allowed, and invisible ones could hide something.
-  if (/[^\P{C}\n\t]/u.test([heading, what, description, verdict, reason].join(''))) return undefined
-  // The dialog itself counts as one row, there are four gaps, and two headings of up to two rows.
-  const room = CARD_ROWS - 9 - countRows(heading, description, verdict, reason, CUT)
+  if (/[^\P{C}\n\t]/u.test([heading, what, description, verdict].join(''))) return undefined
+  // The dialog itself counts as one row, and there are three gaps.
+  const room = CARD_ROWS - 4 - countRows(heading, description, verdict, CUT)
   if (room < 1) return undefined
   let end = Math.min(what.length, room * 20)
   while (countRows(what.slice(0, end)) > room) end = Math.floor(end * 0.95)
@@ -85,9 +81,9 @@ const askPerson = async (
   const deny = recommended === 'deny' ? DENY + RECOMMENDED : DENY
   const details = describe(rule, call.input, verdict, reason)
   const full = [
-    `${details.heading}:\n${details.what}`,
-    ...(details.description ? [`Claude's description: ${details.description}`] : []),
-    `${details.verdict}${reason ? `\nReason: ${reason}` : ''}`,
+    `${details.heading}\n${details.what}`,
+    ...(details.description ? [details.description] : []),
+    details.verdict,
     'Allow it?',
   ].join('\n\n')
   const card = (await isOnlyVSCode($)) ? makeCard(details) : undefined
@@ -227,9 +223,7 @@ const submit = async ($: EngineInterface) => {
 }
 
 export const register: Register = on => {
-  // The calls still to ask about, by tool_use_id. `call` is filled in at the permission check.
-  const held = new Map<string, { rule: string; call?: string }>()
-  const signature = (tool: string, input: unknown): string => JSON.stringify([tool, input])
+  const held = new Map<string, string>() // tool_use_id -> the rule it matched
 
   // In auto mode, take our own ask back so the call goes on to auto mode's check.
   // In every other mode the ask stands, as a normal prompt.
@@ -238,7 +232,7 @@ export const register: Register = on => {
     if (!result.ask?.startsWith(TAG)) return result
     const mode = await $.state.get({ plugin: 'engine', key: 'mode' })
     if (mode.value !== 'auto') return result
-    held.set(e.tool_use_id, { rule: result.ask.slice(TAG.length) })
+    held.set(e.tool_use_id, result.ask.slice(TAG.length))
     const { ask: _ask, ...rest } = result
     return rest
   })
@@ -246,12 +240,10 @@ export const register: Register = on => {
   // An allow rule or a read-only command is settled without auto mode's check: ask here.
   on('tool.check', async ($, e, next) => {
     const settled = await next(e)
-    const one = e.tool_use_id === undefined ? undefined : held.get(e.tool_use_id)
-    if (one === undefined) return settled
-    one.call = signature(e.tool, e.input)
-    if (settled.decision !== 'allow') return settled
+    const rule = e.tool_use_id === undefined ? undefined : held.get(e.tool_use_id)
+    if (rule === undefined || settled.decision !== 'allow') return settled
     held.delete(e.tool_use_id!)
-    return askPerson($, NOT_REVIEWED, one.rule, e)
+    return askPerson($, 'Auto mode did not review this, because it was already allowed', rule, e)
   }).catch(($, e, next) =>
     e.tool_use_id !== undefined && held.has(e.tool_use_id)
       ? { decision: 'ask', reason: 'ask-with-verdict failed, so please decide.' }
@@ -259,7 +251,7 @@ export const register: Register = on => {
   )
 
   on('tool.judge', async ($, e, next) => {
-    const rule = held.get(e.tool_use_id)?.rule
+    const rule = held.get(e.tool_use_id)
     if (rule === undefined) return next(e)
     const v = await next(e)
     const verdict = v.plugin ? `Plugin ${v.plugin} answered "${v.decision}"` : VERDICT[v.decision]
@@ -272,27 +264,6 @@ export const register: Register = on => {
       ? { decision: 'ask', reason: 'ask-with-verdict failed, so please decide.' }
       : next(e),
   )
-
-  // Claude Code is about to show its own prompt for this call, so don't ask again when it runs.
-  on('classic.PermissionRequest', ($, e, next) => {
-    const call = signature(e.tool_name, e.tool_input)
-    for (const [id, one] of held) if (one.call === call) held.delete(id)
-    return next(e)
-  })
-
-  // Auto mode lets some calls through without its check, such as file edits in the project, and
-  // that fires neither hook above. This is the last stop before a call runs. It skips the web
-  // tools, which always get the check, because a hook here keeps them out of the background.
-  on('tool.run', { tool: /^(?!Web(Fetch|Search)$)/ }, async ($, e, next) => {
-    const rule = held.get(e.tool_use_id)?.rule
-    if (rule === undefined) return next(e)
-    held.delete(e.tool_use_id)
-    const { tool, tool_use_id: _id, ...input } = e
-    const answer = await askPerson($, NOT_REVIEWED, rule, { tool, input })
-    if (answer.decision === 'allow') return next(e)
-    // There is no normal prompt to fall back to any more.
-    return { deny: (answer.decision === 'deny' && answer.reason) || NOT_ASKED }
-  }).catch(($, e, next) => (next.called ? next(e) : { deny: NOT_ASKED }))
 
   on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
     const dialog = await next(e)
@@ -307,23 +278,12 @@ export const register: Register = on => {
           <Code source={card.what} />
           {card.isCut && <Text bold>{CUT}</Text>}
         </Box>
-        {card.description !== '' && (
-          <Box flexDirection="column">
-            <Text bold>Claude's description</Text>
-            <Text>{card.description}</Text>
-          </Box>
-        )}
-        <Text>
-          {card.verdict.split(/(ALLOW|BLOCK)/).map((part, index) => (
-            <Text bold={index % 2 === 1}>{part}</Text>
+        {card.description !== '' && <Text>{card.description}</Text>}
+        <Box flexDirection="column">
+          {card.verdict.split('\n').map(line => (
+            <Text>{line}</Text>
           ))}
-        </Text>
-        {card.reason !== '' && (
-          <Box flexDirection="column">
-            <Text bold>Reason</Text>
-            <Text>{card.reason}</Text>
-          </Box>
-        )}
+        </Box>
         {dialog}
       </Box>
     )
